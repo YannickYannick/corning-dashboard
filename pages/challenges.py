@@ -1,94 +1,79 @@
 import dash
 import dash_bootstrap_components as dbc
-from dash import html, dcc, callback, Input, Output, State, dash_table
-from dash.exceptions import PreventUpdate
-import pandas as pd
+import dash_ag_grid as dag
+from dash import html, dcc, callback, Input, Output, State
 from backend.openai_client import OpenAIClient
 
 dash.register_page(__name__, path='/challenges', name="Challenges")
 
 layout = dbc.Container([
-    dbc.Row([
-        dbc.Col([
-            html.H2("Step 3: Define Technical Challenges", className="text-primary"),
-            html.P("Identifying specific technical hurdles for your selected sub-themes.", className="text-muted"),
-            dbc.Button("Generate Challenges", id="btn-generate-challenges", color="success", className="mb-4"),
-            
-            html.Div([
-                html.Label("Generation Progress:", className="mb-1"),
-                dbc.Progress(id="challenges-progress", value=0, striped=True, animated=True, className="mb-3"),
-            ], id="challenges-progress-container", style={"display": "none"}),
-            
-            dbc.Spinner(html.Div(id="challenges-container"), color="primary"),
-        ])
-    ])
+    html.H1("Step 3: Technical Challenges", className="display-4 text-primary mb-4"),
+    html.P("Identify specific technical hurdles for your selected sub-themes.", className="lead"),
+    
+    dbc.Button("Generate Challenges", id="btn-gen-challenges", color="danger", size="lg", className="mb-4"),
+    
+    dbc.Spinner(
+        dag.AgGrid(
+            id="challenges-grid",
+            columnDefs=[
+                {"field": "Sub-Theme", "headerName": "Sub-Theme", "filter": True},
+                {"field": "title", "headerName": "Challenge Title", "checkboxSelection": True, "headerCheckboxSelection": True, "width": 300},
+                {"field": "description", "headerName": "Description", "flex": 1, "wrapText": True, "autoHeight": True},
+                {"field": "score", "headerName": "Score", "width": 100, "sortable": True}
+            ],
+            dashGridOptions={"rowSelection": "multiple", "domLayout": "autoHeight"},
+            defaultColDef={"resizable": True, "sortable": True, "filter": True},
+            style={"height": None, "width": "100%"},
+            rowData=[]
+        ),
+        color="primary"
+    ),
+    
+    html.Hr(),
+    dbc.Button("Proceed to Deep Dive (Step 4)", id="btn-to-deep-dive", color="dark", size="lg", className="float-end mt-3"),
+    
 ], className="py-5")
 
 @callback(
-    Output("challenges-container", "children"),
-    Input("btn-generate-challenges", "n_clicks"),
-    State("session-store", "data"),
-    background=True,
-    running=[
-        (Output("btn-generate-challenges", "disabled"), True, False),
-        (Output("challenges-progress-container", "style"), {"display": "block"}, {"display": "none"}),
-    ],
-    progress=[Output("challenges-progress", "value"), Output("challenges-progress", "label")],
+    Output("session-store-v2", "data", allow_duplicate=True),
+    Output("url", "href", allow_duplicate=True),
+    Input("btn-to-deep-dive", "n_clicks"),
+    State("challenges-grid", "selectedRows"),
+    State("session-store-v2", "data"),
     prevent_initial_call=True
 )
-def generate_challenges(set_progress, n_clicks, session_data):
-    if not session_data or not session_data.get("subthemes"):
-        return dbc.Alert("No sub-themes selected. Please go back.", color="danger")
-
-    client = OpenAIClient(simulation_mode=session_data.get("simulation_mode", False))
-    selected_subthemes = session_data.get("subthemes", [])
-    total = len(selected_subthemes)
+def go_to_deep_dive(n, selected_rows, session_data):
+    if not n or not selected_rows:
+        return dash.no_update, dash.no_update
     
+    if session_data:
+        session_data["selected_challenges"] = selected_rows
+        return session_data, "/deep-dive"
+    return dash.no_update, dash.no_update
+
+# SYNCHRONOUS callback - no background
+@callback(
+    Output("challenges-grid", "rowData"),
+    Input("btn-gen-challenges", "n_clicks"),
+    State("session-store-v2", "data"),
+    prevent_initial_call=True
+)
+def generate_challenges_action(n_clicks, session_data):
+    if not n_clicks or not session_data or "subthemes" not in session_data:
+        return []
+    
+    selected_subthemes = [st for st in session_data["subthemes"] if st.get("selected")]
     all_challenges = []
     
-    for i, st in enumerate(selected_subthemes):
-        # Update progress
-        progress_val = int((i / total) * 100)
-        set_progress((str(progress_val), f"Processing sub-theme {i+1}/{total}: {st['title']}"))
-        
+    client = OpenAIClient(simulation_mode=session_data.get("simulation_mode", False))
+    
+    for st in selected_subthemes:
         challenges = client.generate_challenges(
             subtheme_title=st["title"],
-            subtheme_description=st["description"]
+            inputs=session_data.get("inputs", {})
         )
         for c in challenges:
             c["Sub-Theme"] = st["title"]
             all_challenges.append(c)
             
-    set_progress(("100", "Completed!"))
-            
-    if not all_challenges:
-         return dbc.Alert("No challenges generated.", color="warning")
-
-    # Create a nice DataTable
-    df = pd.DataFrame(all_challenges)
-    
-    # Reorder columns for display
-    if "title" in df.columns:
-        cols = ["Sub-Theme", "title", "description", "score"]
-        df = df[cols]
-    
-    table = dash_table.DataTable(
-        data=df.to_dict('records'),
-        columns=[{"name": i, "id": i} for i in df.columns],
-        style_cell={'textAlign': 'left', 'padding': '10px'},
-        style_header={
-            'backgroundColor': 'rgb(230, 230, 230)',
-            'fontWeight': 'bold'
-        },
-        style_data={
-            'whiteSpace': 'normal',
-            'height': 'auto',
-        },
-        sort_action="native",
-        export_format="xlsx",
-    )
-    
-    return html.Div([
-        html.H4(f"Generated {len(all_challenges)} Challenges", className="mb-3"),
-        table
-    ])
+    return all_challenges

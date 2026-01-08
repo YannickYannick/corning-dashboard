@@ -26,10 +26,10 @@ class OpenAIClient:
                 http_client=http_client
             )
 
-    def generate_themes(self, topic, persona, context_business):
+    def generate_themes(self, topic, inputs):
         """
-        Generates a list of themes based on the user's configuration.
-        Returns a Python list of dictionaries.
+        Generates innovation themes using the 2x2 Context Matrix.
+        inputs: dict containing 'global_tech', 'corning_tech', 'global_biz', 'corning_biz'
         """
         if self.simulation_mode:
             time.sleep(1) # Simulate network delay
@@ -42,14 +42,26 @@ class OpenAIClient:
             ]
 
         prompt = f"""
-        You are {persona}.
-        Your goal is to generate innovative themes for: {topic}.
-        Context: {context_business}.
+        # INSTRUCTION
+        Identify 10 innovation themes where Corning's expertise can solve emerging global problems related to: "{topic}".
+        
+        # CONTEXT MATRIX
+        1. GLOBAL TECH TRENDS:
+        {inputs.get('global_tech', 'N/A')}
+        
+        2. CORNING TECH CAPABILITIES:
+        {inputs.get('corning_tech', 'N/A')}
+        
+        3. GLOBAL MARKET TRENDS:
+        {inputs.get('global_biz', 'N/A')}
+        
+        4. CORNING BUSINESS STRATEGY:
+        {inputs.get('corning_biz', 'N/A')}
 
-        Generate 10 distinct high-level innovation themes.
-        For each theme, provide a title and a short description.
-
-        IMPORTANT: You must output valid JSON.
+        # TASK
+        Synthesize these 4 inputs. Look for intersections between Global Trends and Corning Capabilities.
+        
+        IMPORTANT: Output valid JSON.
         Structure:
         {{
             "themes": [
@@ -78,9 +90,10 @@ class OpenAIClient:
             print(f"Error generating themes: {e}")
             return []
 
-    def generate_subthemes(self, theme_title, theme_description):
+    def generate_subthemes(self, theme_title, inputs):
         """
-        Generates subthemes for a specific theme.
+        Generates subthemes focusing on Technology Clusters.
+        Uses Theme + Global Tech + Corning Tech.
         """
         if self.simulation_mode:
             time.sleep(1)
@@ -91,10 +104,13 @@ class OpenAIClient:
             ]
 
         prompt = f"""
-        We are exploring the innovation theme: "{theme_title}".
-        Description: {theme_description}
+        # INSTRUCTION
+        Drill down into the innovation theme: "{theme_title}".
+        Identify 5 specific technology clusters or research areas.
 
-        Generate 5 specific technical sub-themes or research areas within this theme.
+        # TECHNICAL CONTEXT
+        - Global Tech: {inputs.get('global_tech', 'N/A')}
+        - Corning Tech: {inputs.get('corning_tech', 'N/A')}
         
         IMPORTANT: Output valid JSON.
         Structure:
@@ -124,9 +140,10 @@ class OpenAIClient:
             print(f"Error generating subthemes: {e}")
             return []
 
-    def generate_challenges(self, subtheme_title, subtheme_description):
+    def generate_challenges(self, subtheme_title, inputs):
         """
-        Generates specific technical challenges for a subtheme.
+        Generates specific technical challenges.
+        Uses Subtheme + Global Tech + Corning Tech.
         """
         if self.simulation_mode:
             time.sleep(1)
@@ -137,16 +154,24 @@ class OpenAIClient:
             ]
 
         prompt = f"""
+        # INSTRUCTION
         Focus on the sub-theme: "{subtheme_title}".
-        Description: {subtheme_description}
+        Identify 3 specific technical hurdles or "Problematics".
 
-        Identify 3 specific, non-generic technical challenges that an engineer would face in this area.
+        # TECHNICAL CONTEXT
+        - Global Tech: {inputs.get('global_tech', 'N/A')}
+        - Corning Tech: {inputs.get('corning_tech', 'N/A')}
+
+        For each challenge, assign a 'score' (0-10) based on its potential impact and feasibility.
+        CRITICAL INSTRUCTION ON SCORING:
+        - Do NOT just give high scores. Be critical.
+        - Use the full range (<5, 5-7, >8).
         
         IMPORTANT: Output valid JSON.
         Structure:
         {{
             "challenges": [
-                {{"id": 1, "title": "Challenge Title", "description": "Detailed technical problem description", "score": 8.5}},
+                {{"id": 1, "title": "Challenge Title", "description": "Detailed technical problem description", "score": 4.5}},
                 ...
             ]
         }}
@@ -167,5 +192,75 @@ class OpenAIClient:
             data = json.loads(raw_content)
             return data.get("challenges", [])
         except Exception as e:
-            print(f"Error generating challenges: {e}")
             return []
+
+    def generate_deep_dive(self, challenge, inputs):
+        """
+        Performs the 'Deep Dive' analysis (Step 4).
+        Executes TWO parallel prompts:
+        1. CTO Analysis (Global Tech + Corning Tech)
+        2. PM Analysis (Global Biz + Corning Biz)
+        """
+        if self.simulation_mode:
+            time.sleep(2)
+            return {
+                "tech_analysis": {
+                    "summary": f"Technically viable solution for {challenge['title']}.",
+                    "short_version": "- High mechanical strength\n- Process compatible with fusion draw",
+                    "extended_version": "Detailed physics simulation suggests that...",
+                    "score": 8
+                },
+                "biz_analysis": {
+                    "summary": "Strong market fit for automotive sector.",
+                    "short_version": "- ROI < 3 years\n- Competitors are lagging",
+                    "extended_version": "Market analysis shows a CAGR of 12%...",
+                    "score": 9
+                }
+            }
+
+        # Prompt A: CTO
+        prompt_cto = f"""
+        ROLE: You are the CTO of Corning. You are skeptical, rigorous, and physics-obsessed.
+        TASK: Analyze this technical challenge: "{challenge['title']}" - "{challenge['description']}".
+        
+        CONTEXT:
+        {inputs.get('global_tech', '')}
+        {inputs.get('corning_tech', '')}
+        
+        OUTPUT: JSON string matching 'AnalysisBlock' model:
+        {{
+            "summary": "One punchy sentence",
+            "short_version": "Bulleted points",
+            "extended_version": "Deep dive paragraph",
+            "score": Integer 0-10
+        }}
+        """
+
+        # Prompt B: PM
+        prompt_pm = f"""
+        ROLE: You are the VP of Strategy. You care about ROI, Market Share, and Competition.
+        TASK: Analyze this technical challenge: "{challenge['title']}" - "{challenge['description']}".
+        
+        CONTEXT:
+        {inputs.get('global_biz', '')}
+        {inputs.get('corning_biz', '')}
+        
+        OUTPUT: JSON string matching 'AnalysisBlock' model (same structure):
+        {{
+            "summary": "One punchy sentence",
+            "short_version": "Bulleted points",
+            "extended_version": "Deep dive paragraph",
+            "score": Integer 0-10
+        }}
+        """
+        
+        # In a real async environment, we would run these in parallel.
+        # For this synchronous implementation, we run them sequentially.
+        
+        tech_res = self._call_openai(prompt_cto)
+        biz_res = self._call_openai(prompt_pm)
+        
+        return {
+            "tech_analysis": tech_res,
+            "biz_analysis": biz_res
+        }

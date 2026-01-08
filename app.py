@@ -2,10 +2,7 @@ import dash
 import dash_bootstrap_components as dbc
 from dash import html, dcc, DiskcacheManager
 import config
-import diskcache
-
-cache = diskcache.Cache("./cache")
-background_callback_manager = DiskcacheManager(cache)
+from backend.extensions import background_callback_manager
 
 # Initialize Dash App
 app = dash.Dash(
@@ -23,7 +20,7 @@ app.layout = html.Div([
     dcc.Location(id='url', refresh=True),
 
     # Store for global session data
-    dcc.Store(id='session-store', storage_type='session'),
+    dcc.Store(id='session-store-v2', storage_type='session'),
     
     # Navbar
     dbc.NavbarSimple(

@@ -4,3 +4,10 @@ openai
 pandas
 python-dotenv
 httpx
+pypdf
+diskcache
+multiprocess
+pydantic
+json_repair
+dash-ag-grid
+openpyxl

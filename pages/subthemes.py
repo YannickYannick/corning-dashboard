@@ -15,11 +15,6 @@ layout = dbc.Container([
             html.P("We are now digging deeper into your selected themes.", className="text-muted"),
             dbc.Button("Generate Sub-Themes", id="btn-generate-subthemes", color="success", className="mb-4"),
             
-            html.Div([
-                html.Label("Generation Progress:", className="mb-1"),
-                dbc.Progress(id="subthemes-progress", value=0, striped=True, animated=True, className="mb-3"),
-            ], id="progress-container", style={"display": "none"}),
-            
             dbc.Spinner(html.Div(id="subthemes-container"), color="primary"),
         ])
     ]),
@@ -31,45 +26,38 @@ layout = dbc.Container([
     ])
 ], className="py-5")
 
+# SYNCHRONOUS callback - no more background processing
 @callback(
     Output("subthemes-container", "children"),
     Output("subthemes-data-store", "data"),
     Input("btn-generate-subthemes", "n_clicks"),
-    State("session-store", "data"),
-    background=True,
-    running=[
-        (Output("btn-generate-subthemes", "disabled"), True, False),
-        (Output("progress-container", "style"), {"display": "block"}, {"display": "none"}),
-    ],
-    progress=[Output("subthemes-progress", "value"), Output("subthemes-progress", "label")],
+    State("session-store-v2", "data"),
     prevent_initial_call=True
 )
-def generate_subthemes(set_progress, n_clicks, session_data):
+def generate_subthemes(n_clicks, session_data):
     if not session_data or not session_data.get("themes"):
         return dbc.Alert("No themes selected. Please go back.", color="danger"), None
 
     client = OpenAIClient(simulation_mode=session_data.get("simulation_mode", False))
     selected_themes = session_data.get("themes", [])
-    total = len(selected_themes)
     
     all_subthemes = []
     accordion_items = []
     
-    # Iterate over each selected theme
-    for i, theme in enumerate(selected_themes):
-        # Update progress
-        progress_val = int((i / total) * 100)
-        set_progress((str(progress_val), f"Processing theme {i+1}/{total}: {theme['title']}"))
-        
+    for theme in selected_themes:
         subthemes = client.generate_subthemes(
             theme_title=theme["title"],
-            theme_description=theme["description"]
+            inputs=session_data.get("inputs", {})
         )
         
-        # Store for session
-        all_subthemes.extend([{**st, "parent_theme": theme["title"]} for st in subthemes])
+        # Add parent context
+        for st in subthemes:
+            st["parent_theme"] = theme["title"]
+            st["parent_theme_id"] = theme["id"]
         
-        # Create UI elements (Checkboxes for each subtheme)
+        all_subthemes.extend(subthemes)
+        
+        # Build UI
         subtheme_checks = [
             dbc.Checkbox(
                 id={"type": "subtheme-checkbox", "index": f"{theme['id']}-{st['id']}"},
@@ -86,44 +74,28 @@ def generate_subthemes(set_progress, n_clicks, session_data):
             )
         )
     
-    # Final progress update
-    set_progress(("100", "Completed!"))
-    
     return dbc.Accordion(accordion_items, start_collapsed=False), all_subthemes
 
 @callback(
-    Output("session-store", "data", allow_duplicate=True),
+    Output("session-store-v2", "data", allow_duplicate=True),
     Output("url", "href", allow_duplicate=True),
     Input("btn-next-challenges", "n_clicks"),
     State("subthemes-data-store", "data"),
     State({"type": "subtheme-checkbox", "index": ALL}, "value"),
-    State({"type": "subtheme-checkbox", "index": ALL}, "id"),
-    State("session-store", "data"),
+    State("session-store-v2", "data"),
     prevent_initial_call=True
 )
-def go_to_challenges(n_clicks, all_loaded_subthemes, checklist_values, checklist_ids, session_data):
+def go_to_challenges(n_clicks, all_loaded_subthemes, checklist_values, session_data):
     if not n_clicks:
         raise PreventUpdate
     
-    # Logic to map checkboxes back to data is a bit complex with composite IDs.
-    # For a prototype, we can assume order is preserved if we are careful, 
-    # but let's try to be safer by just matching titles or fuzzy matching if IDs are complex.
-    # Actually, let's just save ALL subthemes for now to save time, filtering is a nice to have.
-    # BUT the user asked for customization.
-    
-    # Simplified filtering:
     selected_subthemes_list = []
     
-    # Flatten the list of all loaded subthemes to make it easier to search
-    # (In a real app, we'd use robust ID mapping)
-    
-    count = 0
     for i, is_selected in enumerate(checklist_values):
-        if is_selected:
-            # We assume the order of generation matches the order of checkboxes.
-            # This is generally true in Dash if created in the same loop.
-            if i < len(all_loaded_subthemes):
-                selected_subthemes_list.append(all_loaded_subthemes[i])
+        if is_selected and i < len(all_loaded_subthemes):
+            st = all_loaded_subthemes[i].copy()
+            st["selected"] = True
+            selected_subthemes_list.append(st)
     
     session_data["subthemes"] = selected_subthemes_list
     return session_data, "/challenges"

@@ -29,7 +29,7 @@ layout = dbc.Container([
     Output("themes-container", "children"),
     Output("themes-data-store", "data"),
     Input("btn-generate-themes", "n_clicks"),
-    State("session-store", "data"),
+    State("session-store-v2", "data"),
     prevent_initial_call=True
 )
 def generate_themes(n_clicks, session_data):
@@ -39,8 +39,7 @@ def generate_themes(n_clicks, session_data):
     client = OpenAIClient(simulation_mode=session_data.get("simulation_mode", False))
     themes = client.generate_themes(
         topic=session_data.get("topic"),
-        persona=session_data.get("persona"),
-        context_business=session_data.get("context")
+        inputs=session_data.get("inputs", {})
     )
     
     if not themes:
@@ -80,13 +79,13 @@ def enable_next_button(selected_values):
     return not any(selected_values) # Returns False (Disabled=False) if any is True
 
 @callback(
-    Output("session-store", "data", allow_duplicate=True),
+    Output("session-store-v2", "data", allow_duplicate=True),
     Output("url", "href", allow_duplicate=True),
     Input("btn-next-subthemes", "n_clicks"),
     State("themes-data-store", "data"),
     State({"type": "theme-checkbox", "index": ALL}, "value"),
     State({"type": "theme-checkbox", "index": ALL}, "id"),
-    State("session-store", "data"),
+    State("session-store-v2", "data"),
     prevent_initial_call=True
 )
 def go_to_subthemes(n_clicks, all_themes, checklist_values, checklist_ids, session_data):
